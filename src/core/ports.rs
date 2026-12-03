@@ -58,6 +58,9 @@ pub trait EventsHost {
     fn has_pending_permissions(&self, instance: &str) -> bool;
     /// Bring the control center's state up to date after a page announced itself ready.
     fn refresh_control_state(&mut self);
+    /// A page finished loading. The host uses this to deliver whatever it owed that page while it
+    /// was still starting up — for a window tool opened by its shortcut, the capture request.
+    fn page_ready(&mut self, _instance: &str) {}
 }
 
 /// The narrow slice of the host that the `schedule` clock needs: find the live instances of a

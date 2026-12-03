@@ -35,6 +35,9 @@ pub struct AppConfig {
     pub update_notified: Option<String>,
     /// System-wide shortcuts, e.g. "notes": "Ctrl+Alt+N"; "" = off.
     pub hotkeys: HashMap<String, String>,
+    /// `tool:<id>` shortcuts already taken from a widget's own default. A key the user clears
+    /// afterwards stays cleared: the manifest default is only ever applied once per tool.
+    pub hotkey_seeded: Vec<String>,
     pub instances: Vec<InstanceConfig>,
 }
 
@@ -58,6 +61,7 @@ impl Default for AppConfig {
             auto_update_check: false,
             update_notified: None,
             hotkeys: default_hotkeys(),
+            hotkey_seeded: Vec::new(),
             instances: Vec::new(),
         }
     }

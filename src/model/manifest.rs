@@ -29,6 +29,9 @@ pub struct Manifest {
     pub default_surface: Option<String>,
     /// Geometry for the `window` surface. Only required when `surfaces` lists window alone.
     pub window: Option<WindowSpec>,
+    /// The global shortcut a window tool asks for, e.g. "Ctrl+Alt+A". The host seeds it into
+    /// `config.hotkeys` as `tool:<id>`; the user can rebind it in the control center.
+    pub hotkey: Option<String>,
     pub layer: Option<String>,
     pub permissions: Vec<String>,
     pub settings: Vec<SettingSpec>,

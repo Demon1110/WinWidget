@@ -1444,9 +1444,14 @@ pub fn custom_call(
         }
         return Ok(Reply::Now(Value::Bool(true)));
     }
-    let id = ctx
-        .or_else(|| p.get("win").and_then(|v| resolve_ref(app, instance, v)))
-        .ok_or_else(|| BridgeError::new("this window is not a custom window"))?;
+    // An explicit `win` ref wins over the caller: a page that closes or posts to a sibling
+    // passed a key for a reason, and falling back to itself used to close the wrong window.
+    let id = match p.get("win") {
+        Some(v) => {
+            resolve_ref(app, instance, v).ok_or_else(|| BridgeError::new("no such window"))?
+        }
+        None => ctx.ok_or_else(|| BridgeError::new("this window is not a custom window"))?,
+    };
     if method == "win.parent" {
         let channel = jstr(p, "channel").unwrap_or_default();
         let args = p.get("args").cloned().unwrap_or_else(|| json!([]));

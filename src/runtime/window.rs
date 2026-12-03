@@ -248,7 +248,14 @@ impl WidgetWin {
         }
         self.desktop_visible = false;
         let _ = self.webview.set_visible(false);
-        w::hide(self.hwnd());
+        if self.surface == "window" {
+            // 与 show_here 对称走 tao：工具窗口是带边框的普通窗口，藏起来用 tao 的
+            // set_visible(false) 才不会让 tao 内部仍以为窗口可见——否则下次 set_visible(true)
+            // 被判成"状态没变"直接跳过，窗口再也回不来。
+            self.window.set_visible(false);
+        } else {
+            w::hide(self.hwnd());
+        }
     }
 
     /// Re-applies the borderless frame and asks Windows to recompute the non-client area.

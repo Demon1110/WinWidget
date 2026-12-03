@@ -163,9 +163,19 @@ pub fn state_json(app: &App) -> Value {
         }));
     }
 
+    // Window tools that ship their own shortcut get a row under 快捷鍵, so the key the manifest
+    // asked for can be rebound or cleared like any other.
+    let tool_hotkeys: Vec<Value> = app
+        .catalog
+        .all()
+        .filter(|m| m.has_surface("window") && m.hotkey.as_deref().is_some_and(|k| !k.is_empty()))
+        .map(|m| json!({ "action": format!("tool.{}", m.id), "name": m.display_name() }))
+        .collect();
+
     json!({
         "version": crate::APP_VERSION,
         "lang": locale,
+        "toolHotkeys": tool_hotkeys,
         "language": cfg.language,
         // The page decides light or dark from these two: the setting, plus what Windows is doing
         // right now for "auto". Both are pushed on every change, so a Windows theme flip repaints

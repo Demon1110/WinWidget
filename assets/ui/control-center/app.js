@@ -615,6 +615,7 @@ function pageSettings() {
         ${row("顯示／隱藏全部組件", "在任何地方按下都能切換。", hotkeyCtl("toggleAll"), { key: "hk-all", stack: true })}
         ${row("叫出便籤", "便籤會來到最前面，直接打字；再按一次或點別處就回去。桌面上沒有便籤時會新增一張。", hotkeyCtl("notes"), { key: "hk-notes", stack: true })}
         ${row("叫出待辦清單", "待辦清單會來到最前面，直接輸入新的一項；再按一次或點別處就回去。桌面上沒有待辦清單時會新增一個。", hotkeyCtl("todo"), { key: "hk-todo", stack: true })}
+        ${toolHotkeys()}
         <div class="group-title">${t("效能")}</div>
         ${row("全螢幕時暫停", "玩遊戲、看全螢幕影片或簡報時，那個螢幕上的組件會隱藏並停止更新。", control({ key: "pauseFullscreen", type: "toggle", label: "全螢幕時暫停" }, S.pauseFullscreen, "app"), { key: "pausefs" })}
         ${row("低資源模式", "關閉 GPU 加速並降低記憶體目標，約省 15 MB；複雜動畫會改由處理器繪製。", control({ key: "lowResource", type: "toggle", label: "低資源模式" }, S.lowResource, "app") , { key: "low" })}
@@ -705,6 +706,15 @@ let recording = null;    // which shortcut is waiting for keys
 let recordHint = "";     // why the last key press wasn't taken
 
 const KEY_LABEL = { Up: "↑", Down: "↓", Left: "←", Right: "→", Win: "Win" };
+
+function toolHotkeys() {
+  const list = Array.isArray(S.toolHotkeys) ? S.toolHotkeys : [];
+  if (!list.length) return "";
+  return `<div class="group-title">${t("工具快捷鍵")}</div>` +
+    list.map((tool, i) =>
+      row(tool.name, t("在任何地方按下都能打開這個工具。"), hotkeyCtl(tool.action), { key: `hk-tool-${i}`, stack: true }),
+    ).join("");
+}
 
 function hotkeyCtl(action) {
   const h = (S.hotkeys || {})[action] || { keys: "", ok: true };

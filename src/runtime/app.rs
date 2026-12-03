@@ -102,6 +102,9 @@ pub struct App {
     pub staged: HashMap<String, crate::market::packages::Staged>,
     pub update: Value,
     pub pending_windows: Vec<String>,
+    /// A tool window the user asked for by shortcut while the page was still loading: the event
+    /// waits here and is sent once that instance announces `ready`.
+    pub pending_capture: Option<String>,
     pub want_devtools: Option<String>,
     pub quitting: bool,
     /// When `quitting` is set, how long the pages still get to answer their `unload`: a widget that
@@ -218,6 +221,7 @@ impl App {
             staged: HashMap::new(),
             update: json!({ "status": "idle", "current": crate::APP_VERSION }),
             pending_windows: Vec::new(),
+            pending_capture: None,
             want_devtools: None,
             quitting: false,
             quit_at: None,
@@ -233,6 +237,7 @@ impl App {
         };
         app.boot_defaults();
         app.start_tray();
+        app.sync_tool_hotkeys();
         app.sync_serve();
         for id in app
             .store
@@ -572,6 +577,9 @@ impl App {
     /// those onto its own vocabulary rather than inventing a second one.
     pub fn set_visible(&mut self, instance_id: &str, visible: bool, from: &str) {
         let Some(before) = self.windows.get(instance_id).map(|w| w.visible) else {
+            crate::core::logging::info(&format!(
+                "{instance_id}: set_visible {visible} — no such window"
+            ));
             return;
         };
         if before == visible {
@@ -1800,6 +1808,62 @@ impl App {
         self.tray = Some(tray);
     }
 
+    /// Seeds `tool:<id>` shortcuts for window tools that declare a `hotkey` in their manifest and
+    /// pushes the whole table to the tray when something was added. A key the user already bound —
+    /// even to nothing — is never overwritten: the manifest default only fills the gap once.
+    pub fn sync_tool_hotkeys(&mut self) {
+        // Command strings are `verb:arg`, so a shortcut action may not contain a colon. An earlier
+        // spelling used `tool:<id>`; drop it rather than leave a second key on the same combo.
+        let legacy: Vec<String> = self
+            .store
+            .data
+            .hotkeys
+            .keys()
+            .filter(|k| k.starts_with("tool:"))
+            .cloned()
+            .collect();
+        for key in legacy {
+            self.store.data.hotkeys.remove(&key);
+            self.store.data.hotkey_seeded.retain(|a| a != &key);
+            self.push_hotkeys();
+        }
+
+        let mut seeded = Vec::new();
+        for manifest in self.catalog.all() {
+            let Some(default) = manifest.hotkey.clone().filter(|k| !k.is_empty()) else {
+                continue;
+            };
+            let action = format!("tool.{}", manifest.id);
+            if self.store.data.hotkey_seeded.iter().any(|a| a == &action) {
+                continue;
+            }
+            seeded.push((action, default));
+        }
+        if seeded.is_empty() {
+            return;
+        }
+        for (action, keys) in seeded {
+            self.store.data.hotkeys.insert(action.clone(), keys);
+            self.store.data.hotkey_seeded.push(action);
+        }
+        self.save();
+        self.push_hotkeys();
+    }
+
+    /// Re-registers every shortcut with the tray window, e.g. after the user rebinds one.
+    pub fn push_hotkeys(&self) {
+        if let Some(tray) = &self.tray {
+            let list: Vec<(String, String)> = self
+                .store
+                .data
+                .hotkeys
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            tray.set_hotkeys(list);
+        }
+    }
+
     pub fn refresh_tray_menu(&mut self) {
         let Some(tray) = self.tray.clone() else {
             return;
@@ -1936,6 +2000,8 @@ impl App {
         self.catalog = crate::model::catalog::Catalog::default();
         self.catalog.scan();
         self.themes = crate::model::themes::Themes::load();
+        // A newly installed tool may bring its own shortcut with it.
+        self.sync_tool_hotkeys();
         self.pending_windows
             .extend(self.store.data.instances.iter().map(|i| i.id.clone()));
         // push_state_to_control syncs the served snapshot as its first step.
@@ -2175,7 +2241,33 @@ impl App {
                     None => self.show_control(None),
                 }
             }
-            other => crate::core::logging::info(&format!("Hotkey {other} has no handler")),
+            other => {
+                if let Some(widget_id) = other.strip_prefix("tool.") {
+                    self.open_tool_for_hotkey(widget_id);
+                } else {
+                    crate::core::logging::info(&format!("Hotkey {other} has no handler"));
+                }
+            }
+        }
+    }
+
+    /// A shortcut that belongs to a window tool: open it, bring it forward and ask the page to
+    /// start a capture. The page may still be loading, in which case the request waits for `ready`.
+    fn open_tool_for_hotkey(&mut self, widget_id: &str) {
+        let id = match self.open_tool(widget_id) {
+            Ok(id) => id,
+            Err(e) => {
+                crate::core::logging::warn(&format!("Hotkey for {widget_id}: {e}"));
+                return;
+            }
+        };
+        if let Some(win) = self.windows.get(&id) {
+            win.window.set_focus();
+        }
+        if self.windows.contains_key(&id) {
+            self.event_to(&id, "capture", json!({}));
+        } else {
+            self.pending_capture = Some(id);
         }
     }
 
@@ -2325,6 +2417,13 @@ impl EventsHost for App {
 
     fn refresh_control_state(&mut self) {
         self.push_state_to_control(None);
+    }
+
+    fn page_ready(&mut self, instance: &str) {
+        if self.pending_capture.as_deref() == Some(instance) {
+            self.pending_capture = None;
+            self.event_to(instance, "capture", json!({}));
+        }
     }
 }
 

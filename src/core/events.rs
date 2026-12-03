@@ -22,6 +22,8 @@ pub fn notify(host: &mut dyn EventsHost, instance: &str, method: &str, params: &
             if host.has_pending_permissions(instance) {
                 host.refresh_control_state();
             }
+            // Anything the host owed this page while it was loading goes out now.
+            host.page_ready(instance);
         }
         "log" => {
             let level = jstr(params, "level").unwrap_or_else(|| "info".into());

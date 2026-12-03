@@ -17,6 +17,8 @@ const PHRASES = [
   ["沒有成功：{msg}", "没有成功：{msg}", "That didn't work: {msg}"],
   ["、", "、", ", "],
   ["快捷鍵", "快捷键", "Shortcuts"],
+  ["工具快捷鍵", "工具快捷键", "Tool shortcuts"],
+  ["在任何地方按下都能打開這個工具。", "在任何地方按下都能打开这个工具。", "Works from anywhere; opens the tool."],
   ["顯示／隱藏全部組件", "显示／隐藏全部组件", "Show / hide all widgets"],
   ["在任何地方按下都能切換。", "在任何地方按下都能切换。", "Works from anywhere."],
   ["叫出便籤", "呼出便签", "Bring up notes"],
