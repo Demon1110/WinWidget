@@ -468,6 +468,13 @@ pub fn build(
         }
     }
     let window = builder.build(event_loop).map_err(|e| e.to_string())?;
+    if tool {
+        // 窗口工具是正经应用窗口，标题栏左上角那格归它自己：有 logo 就换成组件的，
+        // 没有就留着 exe 的，不硬塞一个占位图。
+        if let Some(icon) = tool_icon(manifest) {
+            window.set_window_icon(Some(icon));
+        }
+    }
 
     let hwnd = window.hwnd();
     if !tool {
@@ -616,6 +623,45 @@ pub fn build(
         layer: inst.layer.clone(),
         surface: inst.surface.clone(),
     })
+}
+
+/// 窗口工具左上角那个小图标：组件自己的 logo。
+///
+/// 原生标题栏要的是位图，宿主里没有 SVG 解码器，所以 `icon` 指向 `.svg` 时退到同目录的同名
+/// `.png`（`icon.svg` → `icon.png`），再退到目录里的 `icon.png`。都没有就返回空，保留默认。
+fn tool_icon(manifest: &Manifest) -> Option<tao::window::Icon> {
+    // 标题栏图标在 100% 缩放下只有 16px，给 64 足够 150%/200% 时也清楚。
+    const SIZE: u32 = 64;
+    let rel = manifest.icon.as_deref()?.trim().replace('\\', "/");
+    if rel.is_empty() {
+        return None;
+    }
+    let mut candidates = vec![rel.clone()];
+    if rel.to_ascii_lowercase().ends_with(".svg") {
+        candidates.push(format!("{}.png", &rel[..rel.len() - 4]));
+        candidates.push("icon.png".to_string());
+    }
+    for candidate in candidates {
+        if candidate.to_ascii_lowercase().ends_with(".svg") {
+            continue;
+        }
+        let Some(bytes) = crate::core::assets::file_bytes(&manifest.dir, &candidate) else {
+            continue;
+        };
+        let Ok(image) = image::load_from_memory(&bytes) else {
+            continue;
+        };
+        let scaled = image::imageops::resize(
+            &image.to_rgba8(),
+            SIZE,
+            SIZE,
+            image::imageops::FilterType::Lanczos3,
+        );
+        if let Ok(icon) = tao::window::Icon::from_rgba(scaled.into_raw(), SIZE, SIZE) {
+            return Some(icon);
+        }
+    }
+    None
 }
 
 // ── dragging and resizing ───────────────────────────────────────────────────
