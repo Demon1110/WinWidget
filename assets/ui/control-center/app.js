@@ -526,6 +526,8 @@ function permName(p) {
   if (p === "screen") return t("螢幕擷取");
   if (p === "shell.launch") return t("打開程式");
   if (p === "tool.exec") return t("執行第三方工具");
+  if (p === "file.read") return t("讀取檔案");
+  if (p === "file.write") return t("寫入檔案");
   if (p.startsWith("network:")) return p.slice(8) === "*" ? t("連到任何網站") : t("連網 {host}", { host: p.slice(8) });
   return p;
 }
@@ -542,6 +544,8 @@ function permInfo(p) {
   if (p === "clipboard") return { icon: "note", title: t("讀寫剪貼簿"), desc: t("讀取你複製的文字，或把文字放進剪貼簿。只在你信任這個組件時允許。"), warn: true };
   if (p === "screen") return { icon: "chip", title: t("擷取螢幕畫面"), desc: t("把整個螢幕截成圖片交給組件處理。只在你信任這個組件時允許。"), warn: true };
   if (p === "tool.exec") return { icon: "tool", title: t("執行第三方工具"), desc: t("下載並執行組件宣告的命令列工具，有宣告 SHA-256 時會先核對。只在你信任這個組件時允許。"), warn: true };
+  if (p === "file.read") return { icon: "doc", title: t("讀取檔案"), desc: t("讀取你挑選的檔案內容，例如要處理的圖片。只在你信任這個組件時允許。"), warn: true };
+  if (p === "file.write") return { icon: "doc", title: t("寫入檔案"), desc: t("把結果存成新檔案，例如縮好的圖片。只在你信任這個組件時允許。"), warn: true };
   const h = p.slice(8);
   if (h === "*") return { icon: "globe", title: t("連到任何網站"), desc: t("可以和任何網站收發資料。"), warn: true };
   if (h.startsWith("*.")) return { icon: "globe", title: t("連到 {host} 和它的子網域", { host: h.slice(2) }), desc: t("和這些網站收發資料。") };
@@ -557,6 +561,7 @@ const PERM_ICONS = {
   note: '<path d="M9.5 17.5V6l9-2v11.5"/><circle cx="7" cy="17.5" r="2.5"/><circle cx="16" cy="15.5" r="2.5"/>',
   bluetooth: '<path d="M12 3.5v17l5.5-4.2L7 8M12 3.5l5.5 4.2L7 16"/>',
   tool: '<path d="M5 7.5 7.5 5l4 4-2.5 2.5z"/><path d="M9.5 11.5 4 17v3h3l5.5-5.5"/><path d="M15 4.5h5v5"/><path d="M20 4.5 14 10.5"/>',
+  doc: '<path d="M6 3.5h8l4 4v13H6z"/><path d="M13.5 3.5V8H18"/>',
 };
 
 function permList(list, fresh = [], unknown = []) {
@@ -805,6 +810,7 @@ function render() {
 
   morph($("main"), `<div data-key="page-${ui.page}" style="display:contents">${PAGES[ui.page]()}</div>`);
   placeMarks();
+  paintArm();
   if (document.body.classList.contains("enter")) setTimeout(() => document.body.classList.remove("enter"), 900);
 }
 
@@ -1021,24 +1027,40 @@ document.addEventListener("pointerdown", (e) => { if (e.target.type === "range")
 document.addEventListener("pointerup", () => { if (dragging) { dragging = null; setTimeout(render, 0); } });
 
 /** Two clicks for anything that can't be undone here: the first one asks. The question belongs to
- *  one thing (key, e.g. "remove:<instance id>"): a click meant for anything else asks again. */
-let arm = null; // { key, el, label, timer }
+ *  one thing (key, e.g. "remove:<instance id>"): a click meant for anything else asks again.
+ *  The host pushes a fresh state all the time and the page re-renders from it, which throws the
+ *  button element away — so the question is remembered by key and a selector, then painted back
+ *  after every render. Remembers the element itself and the second click would never land. */
+let arm = null; // { key, sel, label, confirm, until, timer }
+function armSelector(a) {
+  const d = a.dataset;
+  let sel = `[data-action="${d.action}"]`;
+  for (const k of ["widget", "id", "which", "page", "tab"]) if (d[k]) sel += `[data-${k}="${d[k]}"]`;
+  return sel;
+}
+function paintArm() {
+  if (!arm) return;
+  const el = document.querySelector(arm.sel);
+  if (!el) return;
+  el.classList.add("confirm");
+  el.textContent = arm.confirm;
+}
 function disarm() {
   if (!arm) return;
   clearTimeout(arm.timer);
-  if (arm.el.isConnected) { arm.el.classList.remove("confirm"); arm.el.textContent = arm.label; }
+  const el = document.querySelector(arm.sel);
+  if (el) { el.classList.remove("confirm"); el.textContent = arm.label; }
   arm = null;
 }
 function armed(a, confirmLabel, key) {
-  if (arm && arm.key === key && arm.el === a && a.classList.contains("confirm")) {
+  if (arm && arm.key === key && Date.now() < arm.until) {
     clearTimeout(arm.timer);
     arm = null;
     return true;
   }
   disarm();
-  arm = { key, el: a, label: a.textContent, timer: setTimeout(disarm, 3000) };
-  a.classList.add("confirm");
-  a.textContent = confirmLabel;
+  arm = { key, sel: armSelector(a), label: a.textContent, confirm: confirmLabel, until: Date.now() + 3000, timer: setTimeout(disarm, 3000) };
+  paintArm();
   return false;
 }
 
@@ -1236,18 +1258,22 @@ const INSTALL_WORDS = {
 function sheetInstall(d) {
   const up = d.update;
   const words = INSTALL_WORDS[up ? up.kind : "new"];
+  // A window tool has no card to put on the desktop, so "install and add" would be a lie: it is
+  // installed, and opened from here whenever it is needed. Its settings live in its own window.
+  const tool = !!d.tool;
   const meta = `${d.author ? `${esc(d.author)} · ` : ""}<span class="num">v${esc(d.version)}</span>${up ? `<span class="was">　${t("目前是")} <span class="num">v${esc(up.from)}</span></span>` : ""}`;
-  const note = up ? t(words.note, { n: up.count }) : "";
+  const note = up ? t(tool ? "正在開著的窗口會重新載入，設定和保存的內容不變；現在的版本會移到資源回收筒。" : words.note, { n: up.count }) : "";
+  const toolNote = !up && tool ? `<p class="fine">${t("窗口工具：安裝後從「添加組件」按「打開」，用完關掉；設定都在窗口裏。")}</p>` : "";
   return `${sheetHead(d, t(words.title, { name: esc(d.name) }), meta)}
     <div class="sheet-body">
       ${d.description ? `<p class="desc">${esc(d.description)}</p>` : ""}
       ${permList(d.permissions, up ? d.newPermissions : [], d.unknown)}
       ${d.needsNode ? `<p class="fine">${t("這個組件帶了 preload.js，要用 Node.js；這個程式沒有 Node，所以可能只有一部分功能能用。")}</p>` : ""}
-      ${note ? `<p class="fine">${note}</p>` : ""}
+      ${toolNote}${note ? `<p class="fine">${note}</p>` : ""}
     </div>
     <div class="sheet-foot"><span class="file num" title="${esc(d.file)}">${esc(d.file)}</span>
       <button class="btn quiet" data-action="sheetCancel">${t("取消")}</button>
-      <button class="btn primary" data-action="sheetInstall">${t(words.button)}</button></div>`;
+      <button class="btn primary" data-action="sheetInstall">${t(tool && !up ? "安裝" : words.button)}</button></div>`;
 }
 
 function sheetAllow(d) {
@@ -1296,6 +1322,7 @@ function onSheetAction(a) {
       renderSheet();
       api("package.install", { token: d.token }).then((r) => {
         if (r.update) toast(t("「{name}」現在是 v{v}", { name: r.name, v: r.version }));
+        else if (r.tool) toast(t("已安裝「{name}」", { name: r.name }), t("打開"), () => openWidget(d.id));
         else toast(t("已安裝「{name}」，放到桌面了", { name: r.name }), t("設定它"), () => { ui.sel = r.instanceId; ui.tab = "content"; go("mine"); });
       });
       break;

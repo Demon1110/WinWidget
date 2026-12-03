@@ -327,7 +327,12 @@ fn describe(
         json!({
             "kind": compare(version, &m.version),
             "from": m.version,
-            "count": app.cfg().instances.iter().filter(|i| i.widget.eq_ignore_ascii_case(id)).count(),
+            "count": app
+                .cfg()
+                .instances
+                .iter()
+                .filter(|i| i.surface != "window" && i.widget.eq_ignore_ascii_case(id))
+                .count(),
         })
     });
     let mut granted: Vec<String> = Vec::new();
@@ -416,10 +421,14 @@ fn install_staged(app: &mut App, staged: &Staged) -> Result<Value, String> {
     } else {
         None
     };
-    let added = existing.is_none();
+    // A window tool has no card to put anywhere: installing it only puts the folder in place.
+    // Opening is a separate action, and everything it needs is configured inside its window.
+    let tool = !manifest.has_surface("desktop");
+    let added = existing.is_none() && !tool;
     let id = match existing {
-        Some(id) => id,
-        None => app.add_widget(&manifest.id, None)?,
+        Some(id) => Some(id),
+        None if tool => None,
+        None => Some(app.add_widget(&manifest.id, None)?),
     };
     // The install sheet listed these permissions and the user pressed install, which is the same
     // consent `widget.grant` records elsewhere — without it the package installs and then every
@@ -442,7 +451,9 @@ fn install_staged(app: &mut App, staged: &Staged) -> Result<Value, String> {
     Ok(json!({
         "name": manifest.display_name(),
         "version": manifest.version,
-        "instanceId": if added { Value::String(id) } else { Value::Null },
+        // A tool has nothing to select in 「我的組件」, so the page never offers "set it up".
+        "instanceId": if added { id.map(Value::String).unwrap_or(Value::Null) } else { Value::Null },
+        "tool": tool,
         "update": staged.update.is_some(),
     }))
 }

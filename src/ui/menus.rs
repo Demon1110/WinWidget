@@ -31,16 +31,28 @@ pub fn tray_menu(app: &App) -> Vec<MenuItem> {
         .checked(app.cfg().hide_all),
     );
     items.push(
-        MenuItem::new(next(), t("全部鎖定", "全部锁定", "Lock all"))
-            .checked(app.cfg().instances.iter().all(|i| i.locked)),
+        MenuItem::new(next(), t("全部鎖定", "全部锁定", "Lock all")).checked(
+            app.cfg()
+                .instances
+                .iter()
+                .filter(|i| i.surface != "window")
+                .all(|i| i.locked),
+        ),
     );
     items.push(
         MenuItem::new(next(), t("排列模式", "排列模式", "Arrange mode")).checked(app.edit_mode),
     );
     items.push(MenuItem::separator());
 
-    if !app.cfg().instances.is_empty() {
-        for (index, inst) in app.cfg().instances.iter().enumerate() {
+    // Window tools are opened and closed, not parked on the desktop: they are not tray entries.
+    let cards: Vec<&_> = app
+        .cfg()
+        .instances
+        .iter()
+        .filter(|i| i.surface != "window")
+        .collect();
+    if !cards.is_empty() {
+        for (index, inst) in cards.iter().enumerate() {
             let name = app
                 .catalog
                 .find(&inst.widget)
@@ -82,7 +94,7 @@ pub fn tray_actions(app: &App) -> Vec<String> {
         "lockAll.toggle".into(),
         "editMode.toggle".into(),
     ];
-    for inst in &app.cfg().instances {
+    for inst in app.cfg().instances.iter().filter(|i| i.surface != "window") {
         actions.push(format!("instance.toggle:{}", inst.id));
     }
     actions.push("hotkeysPause.toggle".into());

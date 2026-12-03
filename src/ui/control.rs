@@ -92,6 +92,12 @@ pub fn state_json(app: &App) -> Value {
 
     let mut instances = Vec::new();
     for inst in &cfg.instances {
+        // A window tool is opened and closed, not parked on the desktop. Its record only keeps
+        // settings, storage and the last window geometry, so it must not show up as a widget in
+        // 「我的組件」 — everything it needs is configured inside the window itself.
+        if inst.surface == "window" {
+            continue;
+        }
         let manifest = app.catalog.find(&inst.widget);
         let missing = manifest.is_none();
         let name = manifest
@@ -813,7 +819,13 @@ fn instance_remove(app: &mut App, p: &Value, _id: i64) -> BridgeResult<Reply> {
 }
 
 fn instance_clear_all(app: &mut App, _p: &Value, _id: i64) -> BridgeResult<Reply> {
-    let count = app.cfg().instances.len();
+    // "Clear all" means the desktop: a window tool keeps its record so its settings survive.
+    let count = app
+        .cfg()
+        .instances
+        .iter()
+        .filter(|i| i.surface != "window")
+        .count();
     app.clear_instances();
     app.refresh_tray_menu();
     refresh(app, None);
@@ -1112,8 +1124,14 @@ fn refresh_themes(app: &mut App) {
 pub fn stage_and_show(app: &mut App, path: &std::path::Path) {
     match crate::market::packages::stage(app, path) {
         Ok(staged) => {
+            // A window tool has no desktop card to add: the sheet says "install" and nothing else,
+            // so the page has to know before the user presses the button.
+            let tool = crate::model::manifest::Manifest::load(&staged.dir, false)
+                .map(|m| !m.has_surface("desktop"))
+                .unwrap_or(false);
             let event = json!({
                 "token": staged.token,
+                "id": staged.id,
                 "name": staged.name,
                 "version": staged.version,
                 "author": staged.author,
@@ -1122,6 +1140,7 @@ pub fn stage_and_show(app: &mut App, path: &std::path::Path) {
                 "newPermissions": staged.new_permissions,
                 "unknown": staged.unknown,
                 "update": staged.update,
+                "tool": tool,
                 // A uTools plugin with `preload.js` wants Node.js, which this host does not have.
                 "needsNode": staged.node,
                 "file": staged.source

@@ -1608,11 +1608,13 @@ impl App {
 
     /// Removes every card at once — the "clear all widgets" button in the control center.
     pub fn clear_instances(&mut self) {
+        // Desktop cards only: a window-tool record is its settings and last geometry, not a card.
         let ids: Vec<String> = self
             .store
             .data
             .instances
             .iter()
+            .filter(|i| i.surface != "window")
             .map(|i| i.id.clone())
             .collect();
         for id in ids {
@@ -1805,7 +1807,13 @@ impl App {
         let menu = crate::ui::menus::tray_menu(self);
         let actions = crate::ui::menus::tray_actions(self);
         tray.set_menu(menu, actions);
-        let count = self.store.data.instances.len();
+        let count = self
+            .store
+            .data
+            .instances
+            .iter()
+            .filter(|i| i.surface != "window")
+            .count();
         tray.tip(&format!("WinWidget · {count}"));
     }
 
